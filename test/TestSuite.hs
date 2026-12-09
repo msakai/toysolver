@@ -14,6 +14,7 @@ import Test.CNF
 import Test.Delta
 import Test.FiniteModelFinder
 import Test.Graph
+import Test.GraphMatch
 import Test.GraphShortestPath
 import Test.HittingSets
 import Test.Knapsack
@@ -52,6 +53,7 @@ main = defaultMain $ testGroup "ToySolver test suite"
   , deltaTestGroup
   , fmfTestGroup
   , graphTestGroup
+  , graphMatchTestGroup
   , graphShortestPathTestGroup
   , hittingSetsTestGroup
   , knapsackTestGroup

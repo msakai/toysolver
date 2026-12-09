@@ -721,6 +721,7 @@ Test-suite TestSuite
     Test.Delta
     Test.FiniteModelFinder
     Test.Graph
+    Test.GraphMatch
     Test.GraphShortestPath
     Test.HittingSets
     Test.Knapsack

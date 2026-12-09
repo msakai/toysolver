@@ -156,7 +156,7 @@ indegree g = IntMap.size . inEdges g
 
 -- | Set of adjacent vertices, ignoring direction
 neighbors :: Graph vl el -> Vertex -> IntSet
-neighbors g u = IntMap.keysSet (inEdges g u) `IntSet.union` IntMap.keysSet (inEdges g u)
+neighbors g u = IntMap.keysSet (inEdges g u) `IntSet.union` IntMap.keysSet (outEdges g u)
 
 -- -------------------------------------------------------------------
 
@@ -461,37 +461,3 @@ match mode g1 g2 = body 0 IntMap.empty IntMap.empty IntMap.empty
                   guard $ n <= IntMap.findWithDefault 0 c laIn
 
           pure ()
-
--- -------------------------------------------------------------------
-
--- Graphs in Fig. 1 of the paper
-_test1 :: Bool
-_test1 = Set.fromList (match VertexInduced g1 g2) == Set.singleton m
-  where
-    g1 = graph (1,5) "ABCBD"
-               [(u,v,()) | (u,v) <- [(1,2), (1,3), (1,5), (2,3), (3,4), (3,5), (4,5)]]
-    g2 = graph (1,6) "DBCBDA"
-               [(u,v,()) | (u,v) <- [(1,2), (1,3), (1,6), (2,3), (3,4), (3,6), (4,5), (4,6), (5,6)]]
-    m = IntMap.fromList [(1,6),(2,4),(3,3),(4,2),(5,1)]
-
--- Example: Find triangles (labels A,B,C)
-_test2 :: Bool
-_test2 = Set.fromList (match VertexInduced p t) == Set.fromList [m1, m2]
-  where
-    p = graph (0,2) "ABC" [(0,1,()), (1,2,()), (2,0,())]
-    t = graph (0,5) "ABCABC"
-              [(a,b,()) | (a,b) <- [(0,1), (1,2), (2,0), (2,3), (3,4), (4,5), (5,3), (0,4)]]
-    m1 = IntMap.fromList [(0,0),(1,1),(2,2)]
-    m2 = IntMap.fromList [(0,3),(1,4),(2,5)]
-
-_test3 :: Bool
-_test3 = Set.fromList (match VertexInduced p t) == Set.empty
-  where
-    p = graph (0,2) (replicate 3 ()) [(0,1,()), (1,2,())]
-    t = graph (0,2) (replicate 3 ()) [(0,1,()), (1,2,()), (2,0,())]
-
-_test3' :: Bool
-_test3' = length (match EdgeInduced p t) == 6
-  where
-    p = graph (0,2) (replicate 3 ()) [(0,1,()), (1,2,())]
-    t = graph (0,2) (replicate 3 ()) [(0,1,()), (1,2,()), (2,0,())]
