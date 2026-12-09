@@ -324,6 +324,7 @@ Library
      ToySolver.FileFormat.CNF
      ToySolver.Graph.Base
      ToySolver.Graph.ShortestPath
+     ToySolver.Graph.Match
      ToySolver.Graph.MaxCut
      ToySolver.QBF
      ToySolver.QUBO
