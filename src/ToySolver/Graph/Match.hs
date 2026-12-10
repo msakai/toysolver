@@ -12,7 +12,10 @@
 -- Portability :  non-portable
 --
 -- This module provides functions for enumerating induced subgraph
--- isomorphisms and subgraph monomorphisms.
+-- isomorphisms and subgraph monomorphisms (non-induced subgraph
+-- isomorphisms) of a /pattern/ graph into a /target/ graph, using the
+-- VF3 algorithm. Both vertices and edges may carry labels, and
+-- both directed and undirected graphs are supported.
 --
 -- Reference:
 --
@@ -72,8 +75,6 @@ import Data.IntSet (IntSet)
 import qualified Data.IntSet as IntSet
 import Data.List (foldl')
 import Data.Maybe (isJust)
-import Data.Set (Set)
-import qualified Data.Set as Set
 import qualified Data.Vector as V
 
 import qualified ToySolver.Internal.Data.IndexedPriorityQueue as PQ
@@ -81,19 +82,20 @@ import qualified ToySolver.Internal.Data.Vec as Vec
 
 -- -------------------------------------------------------------------
 
--- | Directed / undirected graph without multiple edges.
+-- | A directed or undirected graph with vertex labels (@vl@) and edge
+-- labels (@el@), without multiple edges.
 --
 -- Self-loops are allowed.
 data Graph vl el = Graph Bool (Array Vertex (vl, IntMap el, IntMap el))
   deriving (Show)
 
--- | Abstract representation of vertices.
+-- | Vertices are identified by integer indices.
 type Vertex = Int
 
 -- | An edge from the first vertex to the second.
 type Edge el = (Vertex, Vertex, el)
 
--- | The bounds of an @Array@.
+-- | Inclusive lower and upper bounds of vertex indices.
 type Bounds = (Vertex, Vertex)
 
 mkTable :: forall vl el. Bounds -> [vl] -> [Edge el] -> Array Vertex (vl, IntMap el, IntMap el)
@@ -111,17 +113,31 @@ mkTable b labels edges = array b $
     m1 = IntMap.unionsWith IntMap.union [IntMap.singleton v (IntMap.singleton u el) | (u,v,el) <- edges]
     m2 = IntMap.unionsWith IntMap.union [IntMap.singleton u (IntMap.singleton v el) | (u,v,el) <- edges]
 
--- | Build an undirected graph from bounds, list of vertex labels, and a list of edges.
+-- | Build an undirected graph from the vertex bounds, a list of vertex
+-- labels, and a list of edges.
+--
+-- The list of vertex labels must have one label for each vertex in the
+-- bounds, in index order. Each edge @(u, v, l)@ is stored in both
+-- directions. The graph has no multiple edges: if the same pair of
+-- vertices is given more than once (also as @(u, v, _)@ and @(v, u, _)@),
+-- which label is retained is unspecified.
 graph :: forall vl el. Bounds -> [vl] -> [Edge el] -> Graph vl el
 graph b labels edges = Graph False $ mkTable b labels edges'
   where
     edges' = concat [if u == v then [(u, v, el)] else [(u, v, el), (v, u, el)] | (u, v, el) <- edges]
 
--- | Build a directed graph from bounds, list of vertex labels, and a list of edges.
+-- | Build a directed graph from the vertex bounds, a list of vertex
+-- labels, and a list of edges.
+--
+-- The list of vertex labels must have one label for each vertex in the
+-- bounds, in index order. Each edge @(u, v, l)@ goes from @u@ to @v@.
+-- If the same pair @(u, v)@ is given more than once, which label is
+-- retained is unspecified.
 digraph :: forall vl el. Bounds -> [vl] -> [Edge el] -> Graph vl el
 digraph b labels edges = Graph True $ mkTable b labels edges
 
--- | Is the graph directed (built by 'digraph') or undirected (built by 'graph').
+-- | Return 'True' if the graph is directed (built by 'digraph'), or 'False'
+-- if it is undirected (built by 'graph').
 isDirected :: Graph vl el -> Bool
 isDirected (Graph b _) = b
 
@@ -129,35 +145,43 @@ isDirected (Graph b _) = b
 numVertices :: Graph vl el -> Int
 numVertices = rangeSize . vertexBounds
 
--- | The list of vertices in the graph.
+-- | The list of vertices of the graph.
 vertices :: Graph vl el -> [Vertex]
 vertices (Graph _ table) = indices table
 
--- | The bounds of vertices of the graph.
+-- | The bounds of vertex indices of the graph.
 vertexBounds :: Graph vl el -> Bounds
 vertexBounds (Graph _ table) = bounds table
 
--- | The label of vertices in the graph.
+-- | The label of the given vertex.
 vertexLabel :: Graph vl el -> Vertex -> vl
 vertexLabel (Graph _ table) v | (x, _, _) <- table ! v = x
 
--- | The list of edges in the graph.
+-- | The list of edges of the graph.
+--
+-- In an undirected graph, each edge is returned only once, with the
+-- smaller vertex first.
 edges :: Graph vl el -> [Edge el]
 edges (Graph isDirected table)
   | isDirected = [(u, v, vl) | (u, (_, _, outEdges)) <- assocs table, (v, vl) <- IntMap.toList outEdges]
   | otherwise  = [(u, v, vl) | (u, (_, _, outEdges)) <- assocs table, (v, vl) <- IntMap.toList outEdges, u <= v]
 
--- | The set of edges from a vertex, represented as a map from target vertices to their labels.
+-- | The edges going out of a vertex, as a map from target vertices to edge labels.
+--
+-- In an undirected graph, this contains all edges incident to the vertex.
 outEdges :: Graph vl el -> Vertex -> IntMap el
 outEdges (Graph _ table) v | (_, _, xs) <- table ! v = xs
 
--- | The set of edges to a vertex, represented as a map from source vertices to their labels.
+-- | The edges coming into a vertex, as a map from source vertices to edge labels.
+--
+-- In an undirected graph, this contains all edges incident to the vertex.
 inEdges :: Graph vl el -> Vertex -> IntMap el
 inEdges (Graph _ table) v | (_, xs, _) <- table ! v = xs
 
--- | The count of edges connected to a vertex.
+-- | The number of edges incident to a vertex.
 --
--- Note that a self-loop adds two to the degree.
+-- A self-loop contributes two to the degree, in both directed and
+-- undirected graphs (so that the handshake lemma holds).
 degree :: Graph vl el -> Vertex -> Int
 degree (Graph isDirected table) v
   | isDirected =
@@ -167,15 +191,23 @@ degree (Graph isDirected table) v
       case table ! v of
         (_, _, outEdges) -> IntMap.size outEdges + (if IntMap.member v outEdges then 1 else 0)
 
--- | The count of edges from a vertex.
+-- | The number of edges going out of a vertex.
+--
+-- Note that in an undirected graph a self-loop is counted only once,
+-- unlike in 'degree'.
 outdegree :: Graph vl el -> Vertex -> Int
 outdegree g = IntMap.size . outEdges g
 
--- | The count of edges into a vertex.
+-- | The number of edges coming into a vertex.
+--
+-- Note that in an undirected graph a self-loop is counted only once,
+-- unlike in 'degree'.
 indegree :: Graph vl el -> Vertex -> Int
 indegree g = IntMap.size . inEdges g
 
 -- | Set of adjacent vertices, ignoring direction.
+--
+-- A vertex with a self-loop is a neighbor of itself.
 neighbors :: Graph vl el -> Vertex -> IntSet
 neighbors g u = IntMap.keysSet (inEdges g u) `IntSet.union` IntMap.keysSet (outEdges g u)
 
@@ -347,28 +379,49 @@ preprocessGraph g1 order class1 = (levels, parent)
               ]
       ]
 
--- | 
+-- | Kind of subgraph matching.
+--
+-- In the following, @P@ is the pattern graph and @T@ is the target graph.
+-- In both modes, a match is an injective mapping @f@ from the vertices of
+-- @P@ to the vertices of @T@ such that
+--
+-- * the label of each vertex @u@ of @P@ is equal to the label of @f(u)@, and
+--
+-- * for each edge @(u, v)@ of @P@ (including self-loops, @u = v@),
+--   @(f(u), f(v))@ is an edge of @T@ with the same label.
+--
+-- (For undirected graphs, edges are unordered pairs.)
+-- The modes differ in how edges of @T@ that are not images of edges of @P@
+-- are treated.
 data Mode
-  = VertexInduced
-    -- ^ Vertex induced subgraph matching.
+  = Induced
+    -- ^ Induced subgraph isomorphism.
     --
-    -- Finds an injective vertex mapping f: V(P) → V(T) such that
-    -- (u, v) ∈ E(P) ⇔ (f(u), f(v)) ∈ E(T). Extra edges in T between
-    -- f(u) and f(v) are forbidden.
-  | EdgeInduced
-    -- ^ Edge induced subgraph matching (Subgraph monomorphism).
+    -- In addition to the above, for all vertices @u@ and @v@ of @P@
+    -- (including @u = v@), if @(f(u), f(v))@ is an edge of @T@ then
+    -- @(u, v)@ must be an edge of @P@. That is, @f@ maps @P@ onto the
+    -- subgraph of @T@ induced by the image of @f@, and extra edges in @T@
+    -- between images of vertices of @P@ are forbidden.
+  | Monomorphism
+    -- ^ Subgraph monomorphism (non-induced subgraph isomorphism).
     --
-    -- Finds an injective vertex mapping f: V(P) → V(T) such that
-    -- (u, v) ∈ E(P) ⇒  (f(u), f(v)) ∈ E(T). Extra edges in T between
-    -- f(u) and f(v) are allowed.
+    -- Extra edges in @T@ between images of vertices of @P@ are allowed.
   deriving (Eq, Ord, Enum, Bounded, Show, Read)
 
--- | A mapping from pattern nodes to target nodes.
+-- | An injective mapping from the vertices of the pattern graph (keys) to
+-- the vertices of the target graph (values).
 type Match = IntMap Vertex
 
--- | Enumerate all (induced) subgraph isomorphisms (in the case of 'VertexInduced' mode) or all subgraph monomorphism (in the case of 'EdgeInduced' mode).
+-- | Enumerate all induced subgraph isomorphisms ('Induced') or all
+-- subgraph monomorphisms ('Monomorphism') from the pattern graph into the
+-- target graph.
 --
--- It returns a mapping from pattern vertices to target vertices ('Match').
+-- Each result is a 'Match' mapping pattern vertices to target vertices.
+-- Vertex labels and edge labels must be equal for vertices and edges
+-- to correspond.
+--
+-- The pattern graph and the target graph must be both directed or both
+-- undirected; otherwise an error is raised.
 match
   :: forall vl el. (Hashable vl, Eq el)
   => Mode
@@ -438,9 +491,9 @@ match mode g1 g2 = body 0 IntMap.empty IntMap.empty IntMap.empty
 
           -- F_s for non-self-loops is guaranteed by candidate selection. Check only self-loop.
           case mode of
-            VertexInduced ->
+            Induced ->
               guard $ lvSelfLoop level == IntMap.lookup v (outEdges g2 v)
-            EdgeInduced ->
+            Monomorphism ->
               case lvSelfLoop level of
                 Nothing -> pure ()
                 Just vl -> guard $ Just vl == IntMap.lookup v (outEdges g2 v)
@@ -473,7 +526,7 @@ match mode g1 g2 = body 0 IntMap.empty IntMap.empty IntMap.empty
                     | w `IntMap.member` core2  = (cntCoreIn + 1, la1In, la2In)
                     | w `IntMap.member` t2_cnt = (cntCoreIn, IntMap.insertWith (+) (class2 ! w) 1 la1In, la2In)
                     | otherwise                = (cntCoreIn, la1In, IntMap.insertWith (+) (class2 ! w) 1 la2In)
-          when (mode == VertexInduced) $ do
+          when (mode == Induced) $ do
             guard $ cntCoreOut == V.length (lvCoreOut level)
             when directed $ guard $ cntCoreIn == V.length (lvCoreIn level)
 
@@ -485,14 +538,14 @@ match mode g1 g2 = body 0 IntMap.empty IntMap.empty IntMap.empty
               guard $ n <= IntMap.findWithDefault 0 c la1In
 
           case mode of
-            VertexInduced -> do
+            Induced -> do
               -- F_la2 (Eq. (6)(7)), class-wise
               forM_ (IntMap.toList (lvLa2Out level)) $ \(c, n) -> do
                 guard $ n <= IntMap.findWithDefault 0 c la2Out
               when directed $ do
                 forM_ (IntMap.toList (lvLa2In level)) $ \(c, n) -> do
                   guard $ n <= IntMap.findWithDefault 0 c la2In
-            EdgeInduced -> do
+            Monomorphism -> do
               let laOut   = IntMap.unionWith (+) la1Out la2Out
                   laIn    = IntMap.unionWith (+) la1In la2In
                   lvLaOut = IntMap.unionWith (+) (lvLa1Out level) (lvLa2Out level)

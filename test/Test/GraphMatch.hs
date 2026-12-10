@@ -70,7 +70,7 @@ bruteForce mode p t = [m | m <- injections, ok m]
       and
       [ case (edgeLabel p u w, edgeLabel t (m IntMap.! u) (m IntMap.! w)) of
           (Nothing, Nothing) -> True
-          (Nothing, Just _) -> mode == EdgeInduced
+          (Nothing, Just _) -> mode == Monomorphism
           (Just a, Just b) -> a == b
           (Just _, Nothing) -> False
       | u <- [0 .. np - 1], w <- [0 .. np - 1]
@@ -87,7 +87,7 @@ matchSet mode p t = Set.fromList (map IntMap.toList (match mode (toGraph p) (toG
 
 -- Graphs in Fig. 1 of the paper
 case_paper_fig1 :: Assertion
-case_paper_fig1 = Set.fromList (match VertexInduced g1 g2) @?= Set.singleton m
+case_paper_fig1 = Set.fromList (match Induced g1 g2) @?= Set.singleton m
   where
     g1 = graph (1,5) "ABCBD"
                [(u,v,()) | (u,v) <- [(1,2), (1,3), (1,5), (2,3), (3,4), (3,5), (4,5)]]
@@ -97,7 +97,7 @@ case_paper_fig1 = Set.fromList (match VertexInduced g1 g2) @?= Set.singleton m
 
 -- Find triangles (labels A,B,C)
 case_triangles :: Assertion
-case_triangles = Set.fromList (match VertexInduced p t) @?= Set.fromList [m1, m2]
+case_triangles = Set.fromList (match Induced p t) @?= Set.fromList [m1, m2]
   where
     p = graph (0,2) "ABC" [(0,1,()), (1,2,()), (2,0,())]
     t = graph (0,5) "ABCABC"
@@ -107,14 +107,14 @@ case_triangles = Set.fromList (match VertexInduced p t) @?= Set.fromList [m1, m2
 
 -- A path is not an induced subgraph of a triangle ...
 case_path_in_triangle_induced :: Assertion
-case_path_in_triangle_induced = match VertexInduced p t @?= []
+case_path_in_triangle_induced = match Induced p t @?= []
   where
     p = graph (0,2) (replicate 3 ()) [(0,1,()), (1,2,())]
     t = graph (0,2) (replicate 3 ()) [(0,1,()), (1,2,()), (2,0,())]
 
 -- ... but it is a monomorphic image of it (3! = 6 injections).
 case_path_in_triangle_monomorphism :: Assertion
-case_path_in_triangle_monomorphism = length (match EdgeInduced p t) @?= 6
+case_path_in_triangle_monomorphism = length (match Monomorphism p t) @?= 6
   where
     p = graph (0,2) (replicate 3 ()) [(0,1,()), (1,2,())]
     t = graph (0,2) (replicate 3 ()) [(0,1,()), (1,2,()), (2,0,())]
@@ -122,8 +122,8 @@ case_path_in_triangle_monomorphism = length (match EdgeInduced p t) @?= 6
 case_directed_cycle :: Assertion
 case_directed_cycle = do
   -- directed 3-cycle matches the 3 rotations of the target cycle only
-  length (match VertexInduced p t) @?= 3
-  length (match VertexInduced p (digraph (0,2) "xxx" [(0,1,()), (1,2,()), (0,2,())])) @?= 0
+  length (match Induced p t) @?= 3
+  length (match Induced p (digraph (0,2) "xxx" [(0,1,()), (1,2,()), (0,2,())])) @?= 0
   where
     p = digraph (0,2) "xxx" [(0,1,()), (1,2,()), (2,0,())]
     t = digraph (0,2) "xxx" [(0,1,()), (1,2,()), (2,0,())]
@@ -131,15 +131,15 @@ case_directed_cycle = do
 case_directed_edge :: Assertion
 case_directed_edge = do
   -- directed edge into a 2-vertex target having the edge reversed: one match
-  match VertexInduced p t @?= [IntMap.fromList [(0,1),(1,0)]]
+  match Induced p t @?= [IntMap.fromList [(0,1),(1,0)]]
   where
     p = digraph (0,1) "ab" [(0,1,())]
     t = digraph (0,1) "ba" [(1,0,())]
 
 case_edge_labels :: Assertion
 case_edge_labels = do
-  length (match VertexInduced (mk 'x') t) @?= 2
-  length (match VertexInduced (mk 'z') t) @?= 0
+  length (match Induced (mk 'x') t) @?= 2
+  length (match Induced (mk 'z') t) @?= 0
   where
     mk l = graph (0,1) "AA" [(0,1,l)]
     t = graph (0,2) "AAA" [(0,1,'x'), (1,2,'y')] :: Graph Char Char
@@ -147,9 +147,9 @@ case_edge_labels = do
 case_self_loop :: Assertion
 case_self_loop = do
   -- pattern with self loop only matches vertices with self loops
-  match VertexInduced p t @?= [IntMap.singleton 0 1]
-  length (match VertexInduced p' t) @?= 2
-  length (match EdgeInduced p' t) @?= 3
+  match Induced p t @?= [IntMap.singleton 0 1]
+  length (match Induced p' t) @?= 2
+  length (match Monomorphism p' t) @?= 3
   where
     p  = graph (0,0) "A" [(0,0,())]
     p' = graph (0,0) "A" []
@@ -157,14 +157,14 @@ case_self_loop = do
 
 case_pattern_larger_than_target :: Assertion
 case_pattern_larger_than_target = do
-  match VertexInduced p t @?= []
-  match EdgeInduced p t @?= []
+  match Induced p t @?= []
+  match Monomorphism p t @?= []
   where
     p = graph (0,2) "AAA" [] :: Graph Char ()
     t = graph (0,1) "AA" []
 
 case_vertex_labels :: Assertion
-case_vertex_labels = match VertexInduced p t @?= []
+case_vertex_labels = match Induced p t @?= []
   where
     p = graph (0,0) "A" [] :: Graph Char ()
     t = graph (0,1) "BB" []
@@ -216,7 +216,7 @@ prop_no_duplicates d mode =
 prop_induced_subset_of_monomorphism :: Bool -> Property
 prop_induced_subset_of_monomorphism d =
   forAll (isDirectedWithSize d (1, 4) (1, 6)) $ \(p, t) ->
-    matchSet VertexInduced p t `Set.isSubsetOf` matchSet EdgeInduced p t
+    matchSet Induced p t `Set.isSubsetOf` matchSet Monomorphism p t
 
 -- A graph always matches itself (identity), both ways.
 prop_self_match :: Bool -> Mode -> Property
@@ -234,7 +234,7 @@ prop_induced_subgraph_found d =
           p = G d [gLabels t !! v | v <- vs]
                   (Map.fromList [((idx Map.! u, idx Map.! v), l) | ((u, v), l) <- Map.toList (gEdges t), u `Map.member` idx, v `Map.member` idx])
           m = IntMap.fromList [(i, v) | (i, v) <- zip [0 ..] vs]
-       in m `elem` match VertexInduced (toGraph p) (toGraph t)
+       in m `elem` match Induced (toGraph p) (toGraph t)
 
 -- ------------------------------------------------------------------------
 
