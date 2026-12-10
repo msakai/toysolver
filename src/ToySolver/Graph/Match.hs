@@ -76,6 +76,7 @@ import qualified Data.IntSet as IntSet
 import Data.List (foldl')
 import Data.Maybe (isJust)
 import qualified Data.Vector as V
+import GHC.Stack (HasCallStack)
 
 import qualified ToySolver.Internal.Data.IndexedPriorityQueue as PQ
 import qualified ToySolver.Internal.Data.Vec as Vec
@@ -98,17 +99,20 @@ type Edge el = (Vertex, Vertex, el)
 -- | Inclusive lower and upper bounds of vertex indices.
 type Bounds = (Vertex, Vertex)
 
-mkTable :: forall vl el. Bounds -> [vl] -> [Edge el] -> Array Vertex (vl, IntMap el, IntMap el)
-mkTable b labels edges = array b $
-  [ ( u
-    , ( vl
-      , IntMap.findWithDefault IntMap.empty u m1
-      , IntMap.findWithDefault IntMap.empty u m2
-      )
-    )
-  | (u, vl) <- zip (range b) labels
-  ]
+mkTable :: forall vl el. HasCallStack => String -> Bounds -> [vl] -> [Edge el] -> Array Vertex (vl, IntMap el, IntMap el)
+mkTable fname b labels edges
+  | rangeSize b /= n = error $ fname ++ ": Vertex bounds are " ++ show b ++ " but there are " ++ show n ++ " vertex labels."
+  | otherwise = array b $
+      [ ( u
+        , ( vl
+          , IntMap.findWithDefault IntMap.empty u m1
+          , IntMap.findWithDefault IntMap.empty u m2
+          )
+        )
+      | (u, vl) <- zip (range b) labels
+      ]
   where
+    n = length labels
     m1, m2 :: IntMap (IntMap el)
     m1 = IntMap.unionsWith IntMap.union [IntMap.singleton v (IntMap.singleton u el) | (u,v,el) <- edges]
     m2 = IntMap.unionsWith IntMap.union [IntMap.singleton u (IntMap.singleton v el) | (u,v,el) <- edges]
@@ -121,8 +125,8 @@ mkTable b labels edges = array b $
 -- directions. The graph has no multiple edges: if the same pair of
 -- vertices is given more than once (also as @(u, v, _)@ and @(v, u, _)@),
 -- which label is retained is unspecified.
-graph :: forall vl el. Bounds -> [vl] -> [Edge el] -> Graph vl el
-graph b labels edges = Graph False $ mkTable b labels edges'
+graph :: forall vl el. HasCallStack => Bounds -> [vl] -> [Edge el] -> Graph vl el
+graph b labels edges = Graph False $ mkTable "ToySolver.Graph.Match.graph" b labels edges'
   where
     edges' = concat [if u == v then [(u, v, el)] else [(u, v, el), (v, u, el)] | (u, v, el) <- edges]
 
@@ -133,8 +137,8 @@ graph b labels edges = Graph False $ mkTable b labels edges'
 -- bounds, in index order. Each edge @(u, v, l)@ goes from @u@ to @v@.
 -- If the same pair @(u, v)@ is given more than once, which label is
 -- retained is unspecified.
-digraph :: forall vl el. Bounds -> [vl] -> [Edge el] -> Graph vl el
-digraph b labels edges = Graph True $ mkTable b labels edges
+digraph :: forall vl el. HasCallStack => Bounds -> [vl] -> [Edge el] -> Graph vl el
+digraph b labels edges = Graph True $ mkTable "ToySolver.Graph.Match.digraph" b labels edges
 
 -- | Return 'True' if the graph is directed (built by 'digraph'), or 'False'
 -- if it is undirected (built by 'graph').
@@ -423,17 +427,17 @@ type Match = IntMap Vertex
 -- The pattern graph and the target graph must be both directed or both
 -- undirected; otherwise an error is raised.
 match
-  :: forall vl el. (Hashable vl, Eq el)
+  :: forall vl el. (HasCallStack, Hashable vl, Eq el)
   => Mode
   -> Graph vl el -- ^ pattern graph P
   -> Graph vl el -- ^ target graph T
   -> [Match]
-match mode g1 g2 = body 0 IntMap.empty IntMap.empty IntMap.empty
+match mode g1 g2
+  | isDirected g1 /= isDirected g2 = error "ToySolver.Graph.Match.match: Different directedness between pattern and target."
+  | otherwise = body 0 IntMap.empty IntMap.empty IntMap.empty
   where
     directed :: Bool
-    directed
-      | isDirected g1 == isDirected g2 = isDirected g1
-      | otherwise = error "different directedness between pattern and target"
+    directed = isDirected g1
 
     labels :: HashSet vl
     labels = HashSet.fromList $ [vertexLabel g1 u | u <- vertices g1] ++ [vertexLabel g2 u | u <- vertices g2]
