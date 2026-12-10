@@ -344,7 +344,7 @@ preprocessGraph g1 order class1 = (levels, parent)
               when (w /= u && pos ! w > i) $ do
                 tEnter_w <- readArray tEnter' w
                 when (tEnter_w > numVertices g1) $ do
-                  writeArray tEnter' w (i + 1)  -- レベル i+1 から T1 に入る
+                  writeArray tEnter' w (i + 1)  -- Enter T1 from level i+1
                   writeArray parent' w (Just u)
           (,) <$> unsafeFreeze tEnter' <*> unsafeFreeze parent'
 
