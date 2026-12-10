@@ -27,6 +27,7 @@ module ToySolver.Graph.Match
   -- * The @Graph@ type
     Graph
   , Vertex
+  , Edge
   , Bounds
 
   -- ** Constructions
