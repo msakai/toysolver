@@ -247,7 +247,7 @@ nodeExplorationSequence g1 g2 = runST body
           | d < 0 = []
           | otherwise =
               case IntMap.lookup d degFreq of
-                Nothing -> (d, fromIntegral acc) : f (d - 1) acc
+                Nothing -> (d, fromIntegral acc / fromIntegral n2) : f (d - 1) acc
                 Just n -> (d, fromIntegral (acc + n) / fromIntegral n2) : f (d - 1) (acc + n)
 
     deg1 :: UArray Vertex Int
