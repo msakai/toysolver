@@ -3,6 +3,7 @@
 
 * Dependencies
   * Require `hashtables >=1.4.2`
+* Add `ToySolver.Graph.Match` for enumerating induced subgraph isomorphisms and subgraph monomorphisms (non-induced subgraph isomorphisms) (#227)
 
 
 0.10.0 (2026-07-21)
