@@ -324,6 +324,7 @@ Library
      ToySolver.FileFormat.CNF
      ToySolver.Graph.Base
      ToySolver.Graph.ShortestPath
+     ToySolver.Graph.Match
      ToySolver.Graph.MaxCut
      ToySolver.QBF
      ToySolver.QUBO
@@ -720,6 +721,7 @@ Test-suite TestSuite
     Test.Delta
     Test.FiniteModelFinder
     Test.Graph
+    Test.GraphMatch
     Test.GraphShortestPath
     Test.HittingSets
     Test.Knapsack
